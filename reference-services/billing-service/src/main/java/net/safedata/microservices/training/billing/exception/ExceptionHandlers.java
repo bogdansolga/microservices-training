@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @ControllerAdvice
 public class ExceptionHandlers {
@@ -22,8 +23,16 @@ public class ExceptionHandlers {
     })
     @ResponseStatus(value = HttpStatus.BAD_REQUEST)
     @ResponseBody
-    public MessageDTO illegalArgumentException(final IllegalArgumentException e) {
+    public MessageDTO illegalArgumentException(final RuntimeException e) {
         return new MessageDTO(e.getMessage());
+    }
+
+    // a path without a handler (e.g. '/' or '/favicon.ico') is not found, not a server error
+    @ExceptionHandler(NoResourceFoundException.class)
+    @ResponseStatus(value = HttpStatus.NOT_FOUND)
+    @ResponseBody
+    public MessageDTO notFound(final NoResourceFoundException e) {
+        return new MessageDTO("Not found: /" + e.getResourcePath());
     }
 
     @ExceptionHandler(Exception.class)

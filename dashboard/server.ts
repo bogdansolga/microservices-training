@@ -23,11 +23,12 @@ interface Component {
 
 const COMPONENTS: Component[] = [
     { name: 'kafka', port: 9092 },
-    { name: 'order-service', port: 8081, url: 'http://localhost:8081' },
-    { name: 'billing-service', port: 8082, url: 'http://localhost:8082' },
-    { name: 'customer-service', port: 8083, url: 'http://localhost:8083' },
-    { name: 'restaurant-service', port: 8084, url: 'http://localhost:8084' },
-    { name: 'delivery-service', port: 8085, url: 'http://localhost:8085' },
+    // the services have no page at '/': only the order list is linked
+    { name: 'order-service', port: 8081, url: 'http://localhost:8081/order' },
+    { name: 'billing-service', port: 8082 },
+    { name: 'customer-service', port: 8083 },
+    { name: 'restaurant-service', port: 8084 },
+    { name: 'delivery-service', port: 8085 },
 ];
 
 const SAMPLE_ORDER = {

@@ -13,11 +13,11 @@
 # Environment:
 #   KAFKA_VERSION     the Kafka release to download (default: 4.4.0)
 #   KAFKA_HOME        an existing Kafka folder to use instead of downloading one
-#   MVN               the Maven command (default: mvn)
+#   MVN               the Maven command (default: the project's ./mvnw)
 #   DASHBOARD_PORT    the dashboard port (default: 8090)
 #
 # Logs, PIDs, Kafka and its data are kept in .run/ (git-ignored).
-# macOS / Linux only; needs Java 17+, Maven, Node 22.18+, curl, tar and lsof.
+# macOS / Linux only; needs Java 21+, Node 22.18+, curl, tar and lsof (Maven comes with ./mvnw).
 
 set -euo pipefail
 
@@ -25,7 +25,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_DIR="$ROOT/.run"
 LOG_DIR="$RUN_DIR/logs"
 PID_DIR="$RUN_DIR/pids"
-MVN="${MVN:-mvn}"
+# the project's Maven wrapper, which downloads the Maven version it needs
+MVN="${MVN:-$ROOT/mvnw}"
 DASHBOARD_PORT="${DASHBOARD_PORT:-8090}"
 KAFKA_PORT=9092
 KAFKA_VERSION="${KAFKA_VERSION:-4.4.0}"

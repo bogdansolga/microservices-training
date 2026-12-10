@@ -24,7 +24,9 @@ Then open the dashboard at http://localhost:8090. It shows each component as UP 
 
 - **Kafka**: if nothing listens on `localhost:9092`, the script downloads [Apache Kafka](https://kafka.apache.org/downloads) once, checks its SHA-512 checksum and starts it in KRaft mode. Set `KAFKA_HOME` to use an existing Kafka install instead, or `KAFKA_VERSION` to pick another release (default: `4.4.0`).
 - **Logs, Kafka and its data** are kept in `.run/` (git-ignored).
-- **Requirements**: macOS or Linux, Java 21+, Maven (or set `MVN` to its path), Node 22.18+ (it runs the TypeScript dashboard directly), `curl`, `tar` and `lsof`.
+- **Requirements**: macOS or Linux, Java 21+, Node 22.18+ (it runs the TypeScript dashboard directly), `curl`, `tar` and `lsof`. Maven is not needed: the project's Maven wrapper (`./mvnw`, or `mvnw.cmd` on Windows) downloads Maven 3.9.11 on first use.
+
+To build without starting anything: `./mvnw clean install`.
 
 To try the services without the dashboard:
 

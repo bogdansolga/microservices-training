@@ -74,6 +74,8 @@ logging:
     com: warn
     org:
       apache: warn
+      # Kafka client reconnect attempts while the broker is unavailable: logged every ~1s per client
+      apache.kafka.clients.NetworkClient: error
       hibernate: warn
       springframework: warn
 

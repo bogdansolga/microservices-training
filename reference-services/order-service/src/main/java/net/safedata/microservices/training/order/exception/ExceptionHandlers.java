@@ -28,7 +28,7 @@ public class ExceptionHandlers {
     })
     @ResponseStatus(value = HttpStatus.BAD_REQUEST)
     @ResponseBody
-    public MessageDTO illegalArgumentException(final IllegalArgumentException e) {
+    public MessageDTO illegalArgumentException(final RuntimeException e) {
         return new MessageDTO(e.getMessage());
     }
 

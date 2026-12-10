@@ -33,11 +33,11 @@ public class RestaurantService implements MessagingInboundPort {
 
         messagingOutboundPort.publishOrderProcessedEvent(
                 new OrderProcessedEvent(processOrderCommand.getMessageId(), processOrderCommand.getCustomerId(),
-                        processOrderCommand.getCustomerId(), -123L));
+                        processOrderCommand.getCustomerId(), processOrderCommand.getOrderId()));
     }
 
     private DeliverOrderCommand createDeliverOrderCommand(ProcessOrderCommand processOrderCommand) {
-        return new DeliverOrderCommand(processOrderCommand.getCustomerId(),
+        return new DeliverOrderCommand(processOrderCommand.getCustomerId(), processOrderCommand.getOrderId(),
                 processOrderCommand.getMessageId(), processOrderCommand.getProductName(),
                 processOrderCommand.getOrderTotal());
     }

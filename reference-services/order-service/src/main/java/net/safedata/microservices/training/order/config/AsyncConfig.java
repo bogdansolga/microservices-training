@@ -7,11 +7,13 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @Configuration
 public class AsyncConfig {
 
+    private static final int CORES = Runtime.getRuntime().availableProcessors();
+
     @Bean
     public ThreadPoolTaskExecutor customThreadPool() {
         ThreadPoolTaskExecutor customThreadPool = new ThreadPoolTaskExecutor();
         customThreadPool.setCorePoolSize(1);
-        customThreadPool.setMaxPoolSize(Runtime.getRuntime().availableProcessors());
+        customThreadPool.setMaxPoolSize(CORES * 2);
         return customThreadPool;
     }
 }

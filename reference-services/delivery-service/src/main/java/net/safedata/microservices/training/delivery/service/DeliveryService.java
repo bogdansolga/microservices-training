@@ -46,6 +46,6 @@ public class DeliveryService implements MessagingInboundPort {
 
     private OrderDeliveredEvent createOrderDeliveredEvent(DeliverOrderCommand deliverOrderCommand) {
         return new OrderDeliveredEvent(deliverOrderCommand.getMessageId(),
-                120L, deliverOrderCommand.getCustomerId(), 250L);
+                120L, deliverOrderCommand.getCustomerId(), deliverOrderCommand.getOrderId());
     }
 }

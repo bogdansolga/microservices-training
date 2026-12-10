@@ -19,16 +19,23 @@ public class DeliverOrderCommand extends AbstractCommand {
     private final String productName;
     private final double orderTotal;
     private final long customerId;
+    private final long orderId;
 
-    public DeliverOrderCommand(final long customerId, final long messageId, final String productName, final double orderTotal) {
+    public DeliverOrderCommand(final long customerId, final long orderId, final long messageId,
+                               final String productName, final double orderTotal) {
         super(messageId);
         this.customerId = customerId;
+        this.orderId = orderId;
         this.productName = productName;
         this.orderTotal = orderTotal;
     }
 
     public long getCustomerId() {
         return customerId;
+    }
+
+    public long getOrderId() {
+        return orderId;
     }
 
     public String getProductName() {
@@ -51,12 +58,13 @@ public class DeliverOrderCommand extends AbstractCommand {
         DeliverOrderCommand that = (DeliverOrderCommand) o;
         return Double.compare(that.orderTotal, orderTotal) == 0 &&
                 customerId == that.customerId &&
+                orderId == that.orderId &&
                 Objects.equals(productName, that.productName);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(productName, orderTotal, customerId);
+        return Objects.hash(productName, orderTotal, customerId, orderId);
     }
 
     @Override
@@ -64,6 +72,7 @@ public class DeliverOrderCommand extends AbstractCommand {
         return "DeliverOrderCommand{" +
                 "messageId=" + getMessageId() +
                 ", customerId=" + customerId +
+                ", orderId=" + orderId +
                 ", productName='" + productName + '\'' +
                 ", orderTotal=" + orderTotal +
                 '}';

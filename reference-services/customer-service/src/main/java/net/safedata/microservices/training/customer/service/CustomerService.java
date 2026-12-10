@@ -54,12 +54,14 @@ public class CustomerService implements InboundPort {
 
     public void handleOrderCreated(OrderCreatedEvent event) {
         LOGGER.info("Handling OrderCreatedEvent for customer: {}", event.getCustomerId());
-        messagingOutboundPort.publishProcessOrderCommand(
-            new ProcessOrderCommand(event.getCustomerId(), getNextMessageId(), "order", 100.0));
     }
 
     public void handleOrderCharged(OrderChargedEvent event) {
         LOGGER.info("Order {} charged for customer {}", event.getOrderId(), event.getCustomerId());
+
+        // only a paid order is sent to the restaurant
+        messagingOutboundPort.publishProcessOrderCommand(
+            new ProcessOrderCommand(event.getCustomerId(), event.getOrderId(), getNextMessageId(), "order", 100.0));
     }
 
     public void handleOrderNotCharged(OrderNotChargedEvent event) {

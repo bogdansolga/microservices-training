@@ -8,10 +8,6 @@ import java.util.Objects;
 @Entity
 public class OrderItem extends AbstractEntity {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private long id;
-
     @Column(name = "restaurant_id", length = 5)
     private long restaurantId;
 
@@ -36,14 +32,6 @@ public class OrderItem extends AbstractEntity {
             nullable = false
     )
     private Order order;
-
-    public long getId() {
-        return id;
-    }
-
-    public void setId(long id) {
-        this.id = id;
-    }
 
     public long getRestaurantId() {
         return restaurantId;

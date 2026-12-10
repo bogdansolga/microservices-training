@@ -119,7 +119,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
 
     if (request.method === 'GET' && path === '/') {
         send(response, 200, 'text/html; charset=utf-8', await readFile(join(HERE, 'index.html'), 'utf8'));
-    } else if (request.method === 'GET' && path === '/app.js') {
+    } else if (request.method === 'GET' && path === '/app.ts') {
+        // browsers run modules by their content type, not by their extension: the types are stripped on the fly
         const source = await readFile(join(HERE, 'app.ts'), 'utf8');
         send(response, 200, 'text/javascript; charset=utf-8', stripTypeScriptTypes(source));
     } else if (request.method === 'GET' && path === '/api/status') {

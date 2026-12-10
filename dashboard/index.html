@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Microservices training - dashboard</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 1.5rem; background: #f6f7f9; color: #1f2328; }
+        h1 { font-size: 1.3rem; margin: 0 0 0.25rem; }
+        h2 { font-size: 1rem; margin: 0; }
+        a { color: inherit; }
+        .muted, #updated { color: #6b7280; font-size: 0.85rem; }
+        .toolbar { display: flex; gap: 1rem; align-items: center; margin: 1rem 0; }
+        button { padding: 0.45rem 0.9rem; font-size: 0.9rem; cursor: pointer; }
+        #order-result { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+        .layout { display: grid; grid-template-columns: minmax(0, 1fr) 30rem; gap: 1rem; align-items: start; }
+        #components { display: flex; flex-direction: column; gap: 0.6rem; }
+        .card { background: #fff; border: 1px solid #d0d7de; border-left: 6px solid #9ca3af; border-radius: 6px; }
+        .card.up { border-left-color: #1a7f37; }
+        .card.failed { border-left-color: #cf222e; }
+        summary { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.6rem 0.75rem; cursor: pointer; list-style: none; }
+        summary::-webkit-details-marker { display: none; }
+        summary::before { content: '\25B8'; color: #6b7280; }
+        .card[open] summary::before { content: '\25BE'; }
+        .name { font-weight: 600; white-space: nowrap; }
+        .port { color: #6b7280; font-size: 0.85rem; }
+        .last-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6b7280; font-family: ui-monospace, monospace; font-size: 0.72rem; }
+        .card[open] .last-line { visibility: hidden; }
+        .state { font-size: 0.75rem; font-weight: 600; }
+        .up .state { color: #1a7f37; }
+        .down .state { color: #6b7280; }
+        .failed .state { color: #cf222e; }
+        pre { margin: 0 0.75rem 0.75rem; height: 32rem; resize: vertical; overflow: auto; font-size: 0.75rem; background: #f6f8fa; padding: 0.5rem; white-space: pre-wrap; word-break: break-all; }
+        aside { position: sticky; top: 1rem; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        th, td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid #eaeef2; }
+        .status.DELIVERED { color: #1a7f37; font-weight: 600; }
+        .status.PAYMENT_FAILED { color: #cf222e; }
+        .status.CREATED, .status.PAYED, .status.PROCESSED { color: #9a6700; }
+    </style>
+</head>
+<body>
+    <h1>Microservices training: reference services</h1>
+    <div id="updated">Loading...</div>
+
+    <div class="toolbar">
+        <button id="place-order">Place a test order</button>
+        <span id="order-result"></span>
+    </div>
+
+    <div class="layout">
+        <div id="components"></div>
+        <aside>
+            <h2>Latest orders</h2>
+            <div id="orders"></div>
+        </aside>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+</body>
+</html>

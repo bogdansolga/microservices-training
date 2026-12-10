@@ -13,6 +13,7 @@ import net.safedata.microservices.training.message.event.order.OrderProcessedEve
 import net.safedata.microservices.training.order.domain.model.Order;
 import net.safedata.microservices.training.order.domain.model.OrderItem;
 import net.safedata.microservices.training.order.domain.model.OrderStatus;
+import net.safedata.microservices.training.order.dto.OrderSummaryDTO;
 import net.safedata.microservices.training.order.inbound.port.MessagingInboundPort;
 import net.safedata.microservices.training.order.inbound.port.RestInboundPort;
 import net.safedata.microservices.training.order.outbound.port.MessagingOutboundPort;
@@ -27,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
@@ -89,6 +91,17 @@ public class OrderService implements RestInboundPort, MessagingInboundPort {
 
         CompletableFuture.runAsync(() -> publishChargeOrder(customerId, orderId, orderTotal))
                          .thenRunAsync(() -> publishOrderCreatedEvent(customerId, orderId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderSummaryDTO> getLatestOrders(final int limit) {
+        return persistenceOutboundPort.findLatest(limit)
+                                      .stream()
+                                      .map(order -> new OrderSummaryDTO(order.getId(), order.getCustomerId(),
+                                              order.getTotal(), String.valueOf(order.getStatus()),
+                                              order.getCreationDate()))
+                                      .toList();
     }
 
     // creating an order received from a messaging endpoint (upstream system, 3rd party application etc)

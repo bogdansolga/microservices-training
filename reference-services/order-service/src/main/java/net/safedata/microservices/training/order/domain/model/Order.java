@@ -31,6 +31,7 @@ public class Order extends AbstractEntity {
     public Order(final long customerId, final double total) {
         this.customerId = customerId;
         this.total = total;
+        this.status = OrderStatus.CREATED;
         this.creationDate = LocalDateTime.now();
     }
 

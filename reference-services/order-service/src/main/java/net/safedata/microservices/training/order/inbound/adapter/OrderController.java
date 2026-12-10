@@ -2,10 +2,13 @@ package net.safedata.microservices.training.order.inbound.adapter;
 
 import net.safedata.microservices.training.dto.order.OrderDTO;
 import net.safedata.microservices.training.marker.adapter.InboundAdapter;
+import net.safedata.microservices.training.order.dto.OrderSummaryDTO;
 import net.safedata.microservices.training.order.inbound.port.RestInboundPort;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/order")
@@ -23,5 +26,14 @@ public class OrderController implements InboundAdapter {
         restInboundPort.createOrder(orderDTO);
 
         return ResponseEntity.ok("The order was successfully created");
+    }
+
+    // the newest orders first
+    @GetMapping
+    public List<OrderSummaryDTO> getOrders(@RequestParam(defaultValue = "50") final int limit) {
+        if (limit < 1 || limit > 500) {
+            throw new IllegalArgumentException("The limit must be between 1 and 500");
+        }
+        return restInboundPort.getLatestOrders(limit);
     }
 }

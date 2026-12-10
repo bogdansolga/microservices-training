@@ -31,3 +31,6 @@ hs_err_pid*
 # build folders
 target/
 **/target
+
+# run-all.sh logs and PIDs
+.run/

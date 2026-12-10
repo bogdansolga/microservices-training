@@ -1,13 +1,16 @@
 package net.safedata.microservices.training.order.outbound.adapter;
 
 import net.safedata.microservices.training.order.domain.model.Order;
+import net.safedata.microservices.training.order.domain.model.OrderStatus;
 import net.safedata.microservices.training.order.domain.repository.OrderRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Limit;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,5 +51,19 @@ class PersistenceOutboundAdapterTest {
         // Then
         assertThat(result).isPresent();
         assertThat(result.get()).isEqualTo(expectedOrder);
+    }
+
+    @Test
+    void findLatest_shouldReturnTheNewestOrders_upToTheLimit() {
+        // Given
+        List<Order> newestOrders = List.of(new Order(2L, 20.0), new Order(1L, 10.0));
+        when(orderRepository.findAllByOrderByIdDesc(Limit.of(2))).thenReturn(newestOrders);
+
+        // When
+        List<Order> result = persistenceOutboundAdapter.findLatest(2);
+
+        // Then
+        assertThat(result).isEqualTo(newestOrders);
+        assertThat(result.getFirst().getStatus()).isEqualTo(OrderStatus.CREATED);
     }
 }

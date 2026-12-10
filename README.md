@@ -10,6 +10,32 @@ A microservices architecture example, using an Event-Driven Architecture (EDA) a
 **Architecture**: Hexagonal Architecture with inbound/outbound adapters and ports in each service
 **Messaging**: Broker-agnostic event streaming, using Spring Cloud Stream (currently configured with Kafka)
 
+## Running Everything
+
+One script builds and starts Kafka, the 5 reference services and a dashboard:
+
+```bash
+./run-all.sh start     # build, start everything, print the dashboard URL
+./run-all.sh status    # what is up
+./run-all.sh stop      # stop everything started by 'start'
+```
+
+Then open the dashboard at http://localhost:8090. It shows each component as UP / DOWN / FAILED, with its log in a collapsible panel. It also has a button that places a test order, and a table of the latest orders and their statuses.
+
+- **Kafka**: if nothing listens on `localhost:9092`, the script downloads [Apache Kafka](https://kafka.apache.org/downloads) once, checks its SHA-512 checksum and starts it in KRaft mode. Set `KAFKA_HOME` to use an existing Kafka install instead, or `KAFKA_VERSION` to pick another release (default: `4.4.0`).
+- **Logs, Kafka and its data** are kept in `.run/` (git-ignored).
+- **Requirements**: macOS or Linux, Java 21+, Maven (or set `MVN` to its path), Node 22.18+ (it runs the TypeScript dashboard directly), `curl`, `tar` and `lsof`.
+
+To try the services without the dashboard:
+
+```bash
+curl -X POST localhost:8081/order -H 'Content-Type: application/json' \
+     -d '{"customerId": 20, "orderItems": [{"orderItemId": 10, "productName": "Cookies", "productPrice": 5}]}'
+curl 'localhost:8081/order?limit=10'    # the newest orders, with their statuses
+```
+
+To run Kafka manually instead, see [Kafka Setup](docs/setup/kafka-setup.md).
+
 ## Modules
 
 ### Reference Services
@@ -20,6 +46,7 @@ A Microservices Architecture example, containing working implementations and a f
 - **[customer-service](reference-services/customer-service/)** (8083): Customer data aggregation
 - **[restaurant-service](reference-services/restaurant-service/)** (8084): Restaurant orchestration, food preparation and delivery initiation
 - **[delivery-service](reference-services/delivery-service/)** (8085): Delivery execution
+- **[dashboard](dashboard/)** (8090): A minimal TypeScript page to watch the services, their logs and the orders (started by `run-all.sh`)
 
 ### Workshop Services
 Starting templates for hands-on exercises:
@@ -37,18 +64,18 @@ Starting templates for hands-on exercises:
 
 **Event-Driven Orchestration**: Dual orchestration between Order and Customer services
 **Message Flow**: Commands trigger actions → Events notify completion → Next commands initiated
-**Order Lifecycle**: CREATED → PAYED → PROCESSED → DELIVERED
+**Order Lifecycle**: CREATED → PAYED → PROCESSED → DELIVERED (or CREATED → PAYMENT_FAILED; the payment gateway is simulated, and fails at random)
 
 See [Services Communication](docs/architecture/03-services-communication.md) for the end-to-end services interactions.
 
 ## Technology Stack
 
-- **Spring Boot** 3.5.7
-- **[Spring Cloud Stream](https://spring.io/projects/spring-cloud-stream)** 4.3.0 - Broker-agnostic messaging abstraction
+- **Spring Boot** 4.2.0
+- **Spring Cloud** 2026.0.0, with **[Spring Cloud Stream](https://spring.io/projects/spring-cloud-stream)** 5.1.0 - Broker-agnostic messaging abstraction
 - **Kafka Binder** - Currently configured (easily switchable to RabbitMQ, Azure Service Bus, AWS Kinesis, etc.)
-- **Apache Kafka** - Message broker (default configuration)
-- **Java** 17
-- **H2 Database** - In-memory database
+- **Apache Kafka** 4.x - Message broker, in KRaft mode (default configuration)
+- **Java** 21
+- **H2 Database** - File-based per service (in-memory for the tests)
 
 ### Why Spring Cloud Stream?
 

@@ -5,6 +5,9 @@
 #   ./run-all.sh start     builds the reference services, starts everything, prints the dashboard URL
 #   ./run-all.sh stop      stops everything started by 'start'
 #   ./run-all.sh status    shows what is listening
+#   ./run-all.sh kafka     starts only Kafka (the services' context tests call it when 9092 is closed)
+#
+# No step waits more than 30 s for a port: a service or Kafka that is not up by then is reported (see its log).
 #
 # Kafka: when nothing listens on 9092, Kafka is started in KRaft mode, from KAFKA_HOME if it is set,
 # otherwise from an Apache Kafka release (https://kafka.apache.org/downloads) downloaded once into .run/,
@@ -32,6 +35,9 @@ KAFKA_PORT=9092
 KAFKA_VERSION="${KAFKA_VERSION:-4.4.0}"
 KAFKA_SCALA_VERSION=2.13
 KAFKA_DATA_DIR="$RUN_DIR/kafka-data"
+
+# the longest wait for a port, in seconds
+MAX_WAIT=30
 
 SERVICES="order-service:8081 billing-service:8082 customer-service:8083 restaurant-service:8084 delivery-service:8085"
 
@@ -77,8 +83,8 @@ download_kafka() {
     # the current releases are on downloads.apache.org, the older ones only on archive.apache.org
     for base in "https://downloads.apache.org/kafka" "https://archive.apache.org/dist/kafka"; do
         echo "Kafka:      downloading $name from $base" >&2
-        if curl -fsSL -o "$archive" "$base/$KAFKA_VERSION/$name.tgz" &&
-            curl -fsSL -o "$archive.sha512" "$base/$KAFKA_VERSION/$name.tgz.sha512"; then
+        if curl -fsSL --connect-timeout 10 -o "$archive" "$base/$KAFKA_VERSION/$name.tgz" &&
+            curl -fsSL --connect-timeout 10 -o "$archive.sha512" "$base/$KAFKA_VERSION/$name.tgz.sha512"; then
             break
         fi
         rm -f "$archive" "$archive.sha512"
@@ -129,7 +135,7 @@ start_kafka() {
     echo "Kafka:      starting from $home"
     nohup "$home/bin/kafka-server-start.sh" "$config" >"$LOG_DIR/kafka.log" 2>&1 &
     echo $! >"$PID_DIR/kafka.pid"
-    if ! wait_port $KAFKA_PORT 60; then
+    if ! wait_port $KAFKA_PORT $MAX_WAIT; then
         echo "Kafka did not start, see $LOG_DIR/kafka.log" >&2
         exit 1
     fi
@@ -173,7 +179,7 @@ start() {
     echo "Services:   starting (logs in $LOG_DIR)"
     local entry failed=0
     for entry in $SERVICES; do
-        if ! wait_port "${entry##*:}" 120; then
+        if ! wait_port "${entry##*:}" $MAX_WAIT; then
             echo "  ${entry%%:*} did not start, see $LOG_DIR/${entry%%:*}.log" >&2
             failed=1
         fi
@@ -197,7 +203,7 @@ stop() {
     if [ -f "$PID_DIR/kafka.pid" ]; then
         stop_pid_file kafka
         echo "Kafka:      stopping"
-        wait_port_closed $KAFKA_PORT 30 || true
+        wait_port_closed $KAFKA_PORT $MAX_WAIT || true
     fi
     echo "Stopped"
 }
@@ -223,8 +229,12 @@ case "${1:-start}" in
     start) start ;;
     stop) stop ;;
     status) status ;;
+    kafka)
+        mkdir -p "$LOG_DIR" "$PID_DIR"
+        start_kafka
+        ;;
     *)
-        echo "Usage: $0 [start|stop|status]" >&2
+        echo "Usage: $0 [start|stop|status|kafka]" >&2
         exit 1
         ;;
 esac

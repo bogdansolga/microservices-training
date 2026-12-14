@@ -18,7 +18,10 @@ One script builds and starts Kafka, the 5 reference services and a dashboard:
 ./run-all.sh start     # build, start everything, print the dashboard URL
 ./run-all.sh status    # what is up
 ./run-all.sh stop      # stop everything started by 'start'
+./run-all.sh kafka     # start only Kafka (the services' context tests call it when 9092 is closed)
 ```
+
+No step waits more than 30 s for a port: a service or Kafka that is not up by then is reported, with its log.
 
 Then open the dashboard at http://localhost:8090. It shows each component as UP / DOWN / FAILED, with its log in a collapsible panel. It also has a button that places a test order, and a table of the latest orders and their statuses.
 

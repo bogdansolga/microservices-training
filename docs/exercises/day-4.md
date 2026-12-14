@@ -16,7 +16,13 @@ Add fault-tolerance patterns to handle failures gracefully.
 ```xml
 <dependency>
     <groupId>io.github.resilience4j</groupId>
-    <artifactId>resilience4j-spring-boot3</artifactId>
+    <artifactId>resilience4j-spring-boot4</artifactId>
+    <version>2.4.0</version>
+</dependency>
+<!-- the annotations work through Spring AOP -->
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-aspectj</artifactId>
 </dependency>
 ```
 
@@ -117,6 +123,32 @@ public List<Order> findAllOrders() {
 **Test:**
 - 10 concurrent requests
 - Only 5 execute concurrently, others wait/fail
+
+### Part E: All Five Together (reference: order-service, readOrder)
+
+The order-service adapters `CustomerRestOutboundAdapter` and `BillingRestOutboundAdapter` put the five annotations
+on one call. The aspects run in this order, outermost first:
+
+```
+Retry ( CircuitBreaker ( RateLimiter ( TimeLimiter ( Bulkhead ( the call ) ) ) ) )
+```
+
+```java
+@Retry(name = "customerService", fallbackMethod = "customerUnavailable")
+@CircuitBreaker(name = "customerService")
+@RateLimiter(name = "customerService")
+@TimeLimiter(name = "customerService")
+@Bulkhead(name = "customerService", type = Bulkhead.Type.THREADPOOL)
+public CompletableFuture<CustomerDTO> getCustomer(long customerId)
+```
+
+**Discuss:**
+- Why must the method return `CompletableFuture`? (`@TimeLimiter` needs an async type.)
+- Why is the only `fallbackMethod` on `@Retry`? Move it to `@CircuitBreaker` and run
+  `RemoteCallsResilienceTest`: which test fails, and why? (An inner fallback turns the failure into a result, so the
+  retry never sees it.)
+- Why does the retry ignore `CallNotPermittedException`, `BulkheadFullException` and `RequestNotPermitted`?
+- Stop billing-service, call `GET /order/{id}` a few times, then open `/actuator/circuitbreakers`.
 
 ### Success Criteria
 ✅ Circuit breaker opens after threshold

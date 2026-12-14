@@ -3,6 +3,7 @@ package net.safedata.microservices.training.order.service;
 import net.safedata.microservices.training.dto.order.OrderDTO;
 import net.safedata.microservices.training.message.command.order.ChargeOrderCommand;
 import net.safedata.microservices.training.message.command.order.CreateOrderCommand;
+import net.safedata.microservices.training.message.command.order.ProcessOrderCommand;
 import net.safedata.microservices.training.message.event.customer.CustomerCreatedEvent;
 import net.safedata.microservices.training.message.event.customer.CustomerUpdatedEvent;
 import net.safedata.microservices.training.message.event.order.OrderChargedEvent;
@@ -13,20 +14,25 @@ import net.safedata.microservices.training.message.event.order.OrderProcessedEve
 import net.safedata.microservices.training.order.domain.model.Order;
 import net.safedata.microservices.training.order.domain.model.OrderItem;
 import net.safedata.microservices.training.order.domain.model.OrderStatus;
+import net.safedata.microservices.training.order.dto.OrderDetailsDTO;
 import net.safedata.microservices.training.order.dto.OrderSummaryDTO;
 import net.safedata.microservices.training.order.inbound.port.MessagingInboundPort;
 import net.safedata.microservices.training.order.inbound.port.RestInboundPort;
 import net.safedata.microservices.training.order.outbound.port.MessagingOutboundPort;
 import net.safedata.microservices.training.order.outbound.port.PersistenceOutboundPort;
+import net.safedata.microservices.training.order.saga.CreateOrderSagaSteps;
+import net.safedata.microservices.training.order.saga.OrderPlaced;
+import org.axonframework.eventhandling.gateway.EventGateway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Optional;
@@ -35,8 +41,13 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 
+/**
+ * The order service: creates orders (each one through the {@link net.safedata.microservices.training.order.saga.CreateOrderSaga}),
+ * runs the saga's steps ({@link CreateOrderSagaSteps}) and reads orders (the readOrder API composition, by the
+ * {@link OrderComposer}).
+ */
 @Service
-public class OrderService implements RestInboundPort, MessagingInboundPort {
+public class OrderService implements RestInboundPort, MessagingInboundPort, CreateOrderSagaSteps {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(OrderService.class);
 
@@ -48,16 +59,18 @@ public class OrderService implements RestInboundPort, MessagingInboundPort {
 
     private final MessagingOutboundPort messagingOutboundPort;
     private final PersistenceOutboundPort persistenceOutboundPort;
-
-    private final ThreadPoolTaskExecutor customThreadPool;
+    private final EventGateway sagaEvents;
+    private final OrderComposer orderComposer;
 
     @Autowired
     public OrderService(final MessagingOutboundPort messagingOutboundPort,
                         final PersistenceOutboundPort persistenceOutboundPort,
-                        final ThreadPoolTaskExecutor customThreadPool) {
+                        final EventGateway sagaEvents,
+                        final OrderComposer orderComposer) {
         this.messagingOutboundPort = messagingOutboundPort;
         this.persistenceOutboundPort = persistenceOutboundPort;
-        this.customThreadPool = customThreadPool;
+        this.sagaEvents = sagaEvents;
+        this.orderComposer = orderComposer;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -87,21 +100,7 @@ public class OrderService implements RestInboundPort, MessagingInboundPort {
 
         LOGGER.info("Creating an order for the customer with the ID {}, for {} items...", customerId,
                 orderDTO.orderItems().size());
-        final double orderTotal = orderDTO.getOrderTotal();
-
-        CompletableFuture.runAsync(() -> publishChargeOrder(customerId, orderId, orderTotal))
-                         .thenRunAsync(() -> publishOrderCreatedEvent(customerId, orderId));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<OrderSummaryDTO> getLatestOrders(final int limit) {
-        return persistenceOutboundPort.findLatest(limit)
-                                      .stream()
-                                      .map(order -> new OrderSummaryDTO(order.getId(), order.getCustomerId(),
-                                              order.getTotal(), String.valueOf(order.getStatus()),
-                                              order.getCreationDate()))
-                                      .toList();
+        startCreateOrderSaga(customerId, orderId, orderDTO.getOrderTotal());
     }
 
     // creating an order received from a messaging endpoint (upstream system, 3rd party application etc)
@@ -112,11 +111,92 @@ public class OrderService implements RestInboundPort, MessagingInboundPort {
                 createOrderCommand.getProductName(), customerId);
 
         final long orderId = saveOrder(convertCommandIntoOrder(createOrderCommand));
-        final double orderTotal = createOrderCommand.getOrderTotal();
+        startCreateOrderSaga(customerId, orderId, createOrderCommand.getOrderTotal());
+    }
 
-        CompletableFuture.runAsync(() -> publishChargeOrder(customerId, orderId, orderTotal), customThreadPool)
-                         .thenRunAsync(() -> publishOrderCreatedEvent(customerId, orderId), customThreadPool)
-                         .thenRunAsync(() -> LOGGER.info("The command and event were successfully published"));
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderSummaryDTO> getLatestOrders(final int limit) {
+        return persistenceOutboundPort.findLatest(limit)
+                                      .stream()
+                                      .map(OrderService::toSummary)
+                                      .toList();
+    }
+
+    // readOrder: the order from this service's database, composed with its customer and its payments
+    @Override
+    @Transactional(readOnly = true)
+    public CompletableFuture<OrderDetailsDTO> getOrder(final long orderId) {
+        final Order order = persistenceOutboundPort.findById(orderId)
+                                                   .orElseThrow(() -> new OrderNotFoundException(orderId));
+        return orderComposer.compose(toSummary(order));
+    }
+
+    // ---- the saga's events: the replies of the other services go to the saga, which decides the next step
+
+    @Override
+    public void handleOrderCharged(final OrderChargedEvent orderChargedEvent) {
+        LOGGER.info("The order with the ID {} was charged, passing it to its saga", orderChargedEvent.getOrderId());
+        sagaEvents.publish(orderChargedEvent);
+    }
+
+    @Override
+    public void handleOrderNotCharged(final OrderNotChargedEvent orderNotChargedEvent) {
+        LOGGER.warn("The order with the ID {} could not be charged, passing it to its saga",
+                orderNotChargedEvent.getOrderId());
+        sagaEvents.publish(orderNotChargedEvent);
+    }
+
+    @Override
+    public void handleOrderProcessed(final OrderProcessedEvent orderProcessedEvent) {
+        LOGGER.info("The order with the ID {} was processed by the restaurant, passing it to its saga",
+                orderProcessedEvent.getOrderId());
+        sagaEvents.publish(orderProcessedEvent);
+    }
+
+    // ---- the saga's steps (CreateOrderSagaSteps): each one a local transaction or a command
+
+    @Override
+    public void chargeOrder(final long customerId, final long orderId, final double orderTotal) {
+        messagingOutboundPort.publishChargeOrderCommand(
+                new ChargeOrderCommand(getNextMessageId(), customerId, orderId, orderTotal,
+                        ChargeOrderCommand.Currency.EUR));
+    }
+
+    @Override
+    @Transactional
+    public void approveOrder(final long orderId) {
+        updateStatus(orderId, OrderStatus.PAYED);
+    }
+
+    @Override
+    public void processOrder(final long customerId, final long orderId, final double orderTotal) {
+        messagingOutboundPort.publishProcessOrderCommand(
+                new ProcessOrderCommand(customerId, orderId, getNextMessageId(), "order", orderTotal));
+    }
+
+    // the compensation: the order was saved, the payment failed, so the order is rejected
+    @Override
+    @Transactional
+    public void rejectOrder(final long orderId, final String reason) {
+        LOGGER.warn("Rejecting the order {}: '{}'", orderId, reason);
+        updateStatus(orderId, OrderStatus.PAYMENT_FAILED);
+    }
+
+    @Override
+    @Transactional
+    public void markProcessed(final long orderId) {
+        updateStatus(orderId, OrderStatus.PROCESSED);
+    }
+
+    // ---- after the saga: the delivery is choreographed (restaurant -> delivery), the order only records it
+
+    @Override
+    @Transactional
+    public void handleOrderDelivered(final OrderDeliveredEvent orderDeliveredEvent) {
+        LOGGER.info("The order with the ID {} of the customer {} was successfully delivered!",
+                orderDeliveredEvent.getOrderId(), orderDeliveredEvent.getCustomerId());
+        updateStatus(orderDeliveredEvent.getOrderId(), OrderStatus.DELIVERED);
     }
 
     @Transactional
@@ -124,89 +204,6 @@ public class OrderService implements RestInboundPort, MessagingInboundPort {
         LOGGER.info("Updating the orders for the customer with the ID {}...", customerUpdatedEvent.getCustomerId());
 
         // TODO insert magic here
-    }
-
-    @Transactional
-    public void handleOrderCharged(final OrderChargedEvent orderChargedEvent) {
-        final long customerId = orderChargedEvent.getCustomerId();
-        final long orderId = orderChargedEvent.getOrderId();
-        LOGGER.info("The order with the ID {} of the customer {} was successfully charged, updating it", orderId, customerId);
-
-        // Update order status to PAYED
-        Optional<Order> orderOpt = persistenceOutboundPort.findById(orderId);
-        if (orderOpt.isEmpty()) {
-            LOGGER.warn("Received OrderChargedEvent for non-existent order ID {}. " +
-                    "Skipping gracefully (possibly deleted, out-of-order, or stale message)", orderId);
-            return;
-        }
-
-        Order order = orderOpt.get();
-        order.setStatus(OrderStatus.PAYED);
-        persistenceOutboundPort.save(order);
-        LOGGER.info("Order {} status updated to PAYED - order will be processed by restaurant", orderId);
-
-        // Note: CustomerService will handle initiating restaurant processing via ProcessOrderCommand
-    }
-
-    @Transactional
-    public void handleOrderNotCharged(final OrderNotChargedEvent orderNotChargedEvent) {
-        final long orderId = orderNotChargedEvent.getOrderId();
-        final long customerId = orderNotChargedEvent.getCustomerId();
-        LOGGER.warn("The order with the ID {} of the customer {} could not be charged - reason: '{}'",
-                orderId, customerId, orderNotChargedEvent.getReason());
-
-        // Update order status to PAYMENT_FAILED
-        Optional<Order> orderOpt = persistenceOutboundPort.findById(orderId);
-        if (orderOpt.isEmpty()) {
-            LOGGER.warn("Received OrderNotChargedEvent for non-existent order ID {}. " +
-                    "Skipping gracefully (possibly deleted, out-of-order, or stale message)", orderId);
-            return;
-        }
-
-        Order order = orderOpt.get();
-        order.setStatus(OrderStatus.PAYMENT_FAILED);
-        persistenceOutboundPort.save(order);
-        LOGGER.warn("Order {} status updated to PAYMENT_FAILED", orderId);
-    }
-
-    @Transactional
-    public void handleOrderProcessed(final OrderProcessedEvent orderProcessedEvent) {
-        final long customerId = orderProcessedEvent.getCustomerId();
-        final long orderId = orderProcessedEvent.getOrderId();
-        LOGGER.info("The order with the ID {} of the customer {} was processed by the restaurant", orderId, customerId);
-
-        // Update order status to PROCESSED
-        Optional<Order> orderOpt = persistenceOutboundPort.findById(orderId);
-        if (orderOpt.isEmpty()) {
-            LOGGER.warn("Received OrderProcessedEvent for non-existent order ID {}. " +
-                    "Skipping gracefully (possibly deleted, out-of-order, or stale message)", orderId);
-            return;
-        }
-
-        Order order = orderOpt.get();
-        order.setStatus(OrderStatus.PROCESSED);
-        persistenceOutboundPort.save(order);
-        LOGGER.info("Order {} status updated to PROCESSED", orderId);
-    }
-
-    @Transactional
-    public void handleOrderDelivered(final OrderDeliveredEvent orderDeliveredEvent) {
-        final long customerId = orderDeliveredEvent.getCustomerId();
-        final long orderId = orderDeliveredEvent.getOrderId();
-        LOGGER.info("The order with the ID {} of the customer {} was successfully delivered!", orderId, customerId);
-
-        // Update order status to DELIVERED
-        Optional<Order> orderOpt = persistenceOutboundPort.findById(orderId);
-        if (orderOpt.isEmpty()) {
-            LOGGER.warn("Received OrderDeliveredEvent for non-existent order ID {}. " +
-                    "Skipping gracefully (possibly deleted, out-of-order, or stale message)", orderId);
-            return;
-        }
-
-        Order order = orderOpt.get();
-        order.setStatus(OrderStatus.DELIVERED);
-        persistenceOutboundPort.save(order);
-        LOGGER.info("Order {} status updated to DELIVERED - order lifecycle complete!", orderId);
     }
 
     @Transactional
@@ -220,10 +217,44 @@ public class OrderService implements RestInboundPort, MessagingInboundPort {
         LOGGER.debug("Order service can now accept orders for customer {}", customerId);
     }
 
-    private void publishChargeOrder(final long customerId, final long orderId, final double orderTotal) {
-        messagingOutboundPort.publishChargeOrderCommand(
-                new ChargeOrderCommand(getNextMessageId(), customerId, orderId, orderTotal,
-                        ChargeOrderCommand.Currency.EUR));
+    // the saga starts after the commit: the other services must find the saved order
+    private void startCreateOrderSaga(final long customerId, final long orderId, final double orderTotal) {
+        runAfterCommit(() -> {
+            publishOrderCreatedEvent(customerId, orderId);
+            sagaEvents.publish(new OrderPlaced(orderId, customerId, orderTotal));
+        });
+    }
+
+    private void updateStatus(final long orderId, final OrderStatus status) {
+        final Optional<Order> orderOpt = persistenceOutboundPort.findById(orderId);
+        if (orderOpt.isEmpty()) {
+            LOGGER.warn("No order with the ID {}, so it cannot become {}. " +
+                    "Skipping gracefully (possibly deleted, out-of-order, or stale message)", orderId, status);
+            return;
+        }
+
+        final Order order = orderOpt.get();
+        order.setStatus(status);
+        persistenceOutboundPort.save(order);
+        LOGGER.info("Order {} status updated to {}", orderId, status);
+    }
+
+    private static void runAfterCommit(final Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
+    }
+
+    private static OrderSummaryDTO toSummary(final Order order) {
+        return new OrderSummaryDTO(order.getId(), order.getCustomerId(), order.getTotal(),
+                String.valueOf(order.getStatus()), order.getCreationDate());
     }
 
     private void publishOrderCreatedEvent(final long customerId, final long orderId) {

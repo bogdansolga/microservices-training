@@ -1,7 +1,9 @@
 package net.safedata.microservices.training.order.inbound.adapter;
 
+import java.util.concurrent.CompletableFuture;
 import net.safedata.microservices.training.dto.order.OrderDTO;
 import net.safedata.microservices.training.marker.adapter.InboundAdapter;
+import net.safedata.microservices.training.order.dto.OrderDetailsDTO;
 import net.safedata.microservices.training.order.dto.OrderSummaryDTO;
 import net.safedata.microservices.training.order.inbound.port.RestInboundPort;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,5 +37,11 @@ public class OrderController implements InboundAdapter {
             throw new IllegalArgumentException("The limit must be between 1 and 500");
         }
         return restInboundPort.getLatestOrders(limit);
+    }
+
+    // readOrder: the order, its customer and its payments (an API composition)
+    @GetMapping("/{orderId}")
+    public CompletableFuture<OrderDetailsDTO> getOrder(@PathVariable final long orderId) {
+        return restInboundPort.getOrder(orderId);
     }
 }

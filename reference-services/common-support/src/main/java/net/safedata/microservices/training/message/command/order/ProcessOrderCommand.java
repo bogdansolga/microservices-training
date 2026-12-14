@@ -8,7 +8,7 @@ import net.safedata.microservices.training.message.AbstractCommand;
 import java.util.Objects;
 
 @MessageDetails(
-        publisher = Service.BILLING_SERVICE,
+        publisher = Service.ORDER_SERVICE,     // the createOrder saga
         subscribers = Service.RESTAURANT_SERVICE,
         channel = Channel.PROCESS_ORDER
 )

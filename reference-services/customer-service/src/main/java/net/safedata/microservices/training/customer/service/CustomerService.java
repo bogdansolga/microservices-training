@@ -5,9 +5,10 @@ import net.safedata.microservices.training.customer.outbound.port.MessagingOutbo
 import net.safedata.microservices.training.customer.outbound.port.PersistenceOutboundPort;
 import net.safedata.microservices.training.dto.customer.CustomerDTO;
 import net.safedata.microservices.training.marker.port.InboundPort;
-import net.safedata.microservices.training.message.command.order.ProcessOrderCommand;
 import net.safedata.microservices.training.message.event.customer.CustomerCreatedEvent;
 import net.safedata.microservices.training.message.event.order.*;
+
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,12 +57,14 @@ public class CustomerService implements InboundPort {
         LOGGER.info("Handling OrderCreatedEvent for customer: {}", event.getCustomerId());
     }
 
-    public void handleOrderCharged(OrderChargedEvent event) {
-        LOGGER.info("Order {} charged for customer {}", event.getOrderId(), event.getCustomerId());
+    public Optional<CustomerDTO> getCustomer(long customerId) {
+        return persistenceOutboundPort.findById(customerId)
+                                      .map(customer -> new CustomerDTO(customer.getName(), customer.getEmail()));
+    }
 
-        // only a paid order is sent to the restaurant
-        messagingOutboundPort.publishProcessOrderCommand(
-            new ProcessOrderCommand(event.getCustomerId(), event.getOrderId(), getNextMessageId(), "order", 100.0));
+    public void handleOrderCharged(OrderChargedEvent event) {
+        // the createOrder saga of order-service sends the paid order to the restaurant (ProcessOrderCommand)
+        LOGGER.info("Order {} charged for customer {}", event.getOrderId(), event.getCustomerId());
     }
 
     public void handleOrderNotCharged(OrderNotChargedEvent event) {

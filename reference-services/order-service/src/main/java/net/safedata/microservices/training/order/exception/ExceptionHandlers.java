@@ -1,6 +1,7 @@
 package net.safedata.microservices.training.order.exception;
 
 import net.safedata.microservices.training.order.dto.MessageDTO;
+import net.safedata.microservices.training.order.service.OrderNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,13 @@ public class ExceptionHandlers {
     @ResponseStatus(value = HttpStatus.BAD_REQUEST)
     @ResponseBody
     public MessageDTO illegalArgumentException(final RuntimeException e) {
+        return new MessageDTO(e.getMessage());
+    }
+
+    @ExceptionHandler(OrderNotFoundException.class)
+    @ResponseStatus(value = HttpStatus.NOT_FOUND)
+    @ResponseBody
+    public MessageDTO orderNotFound(final OrderNotFoundException e) {
         return new MessageDTO(e.getMessage());
     }
 

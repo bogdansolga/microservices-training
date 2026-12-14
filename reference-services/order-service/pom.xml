@@ -13,6 +13,11 @@
     <artifactId>order-service</artifactId>
     <version>0.0.1-SNAPSHOT</version>
 
+    <properties>
+        <axon.version>4.13.2</axon.version>
+        <resilience4j.version>2.4.0</resilience4j.version>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.cucumber</groupId>
@@ -52,6 +57,32 @@
         <dependency>
             <groupId>org.springframework.kafka</groupId>
             <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <!-- the createOrder saga: Axon's saga support only, configured in SagaConfig (no Axon Server, no starter) -->
+        <dependency>
+            <groupId>org.axonframework</groupId>
+            <artifactId>axon-configuration</artifactId>
+            <version>${axon.version}</version>
+        </dependency>
+
+        <!-- readOrder's remote calls: Resilience4j's annotations (they need the AspectJ starter: Boot 4's name for
+             the old spring-boot-starter-aop) -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-spring-boot4</artifactId>
+            <version>${resilience4j.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aspectj</artifactId>
+        </dependency>
+
+        <!-- the Kubernetes probes (/actuator/health/liveness, /actuator/health/readiness) and the breakers' state -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
     </dependencies>
 </project>

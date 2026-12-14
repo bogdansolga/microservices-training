@@ -90,6 +90,38 @@ DELETE /order/{id}         - Delete order
 - `PaymentCompletedEvent` - From billing-service
 - `DeliveryAssignedEvent` - From delivery-service
 
+## Resilience (readOrder)
+
+`GET /order/{id}` composes the order with its customer (customer-service) and its payments (billing-service). Each
+remote call carries the five Resilience4j annotations (`CustomerRestOutboundAdapter`, `BillingRestOutboundAdapter`),
+one instance per service (`customerService`, `billingService` in `application.yml`). The aspects run in their default
+order, outermost first:
+
+```
+Retry ( CircuitBreaker ( RateLimiter ( TimeLimiter ( Bulkhead ( the call ) ) ) ) )
+```
+
+- `@Bulkhead(type = THREADPOOL)` runs the call on its own pool; `@TimeLimiter` cuts each attempt (800 ms);
+  `@RateLimiter` caps the calls (20/s); `@CircuitBreaker` counts each attempt and opens at 50% failures;
+  `@Retry` (2 attempts) repeats the whole stack. A call returns `CompletableFuture`: the time limiter needs it.
+- **One fallback, on `@Retry`.** A fallback on an inner aspect (as in the Resilience4j docs' example) turns the
+  failure into a result: the retry never sees it and never retries.
+- Retry only I/O errors, 5xx and timeouts; never a 4xx, an open breaker, a full bulkhead or a rate limit.
+- A service that stays down: its fallback gives `null`, and the order comes back without that part, the service
+  named in `unavailable`.
+
+Try it: stop billing-service and call `GET /order/{id}` a few times; then `GET /actuator/circuitbreakers`.
+
+## Health Probes (Kubernetes)
+
+| Probe | Endpoint |
+|-------|----------|
+| `livenessProbe` | `GET /actuator/health/liveness` |
+| `readinessProbe` | `GET /actuator/health/readiness` |
+
+The breakers show in `/actuator/health`, not in the probe groups: a down dependency is no reason to restart this
+service or to take it out of the load balancer.
+
 ## Running
 
 ```bash

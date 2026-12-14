@@ -8,24 +8,25 @@ import net.safedata.microservices.training.order.domain.model.Order;
 import net.safedata.microservices.training.order.domain.model.OrderStatus;
 import net.safedata.microservices.training.order.outbound.port.MessagingOutboundPort;
 import net.safedata.microservices.training.order.outbound.port.PersistenceOutboundPort;
+import org.axonframework.eventhandling.gateway.EventGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+/**
+ * The replies of the other services go to the createOrder saga; the saga's steps update the order, and skip an
+ * order that does not exist (deleted, out-of-order or stale message).
+ */
 @ExtendWith(MockitoExtension.class)
 class OrderServiceEventHandlerTest {
-
-    @Mock
-    private ApplicationEventPublisher applicationEventPublisher;
 
     @Mock
     private MessagingOutboundPort messagingOutboundPort;
@@ -34,90 +35,106 @@ class OrderServiceEventHandlerTest {
     private PersistenceOutboundPort persistenceOutboundPort;
 
     @Mock
-    private ThreadPoolTaskExecutor customThreadPool;
+    private EventGateway sagaEvents;
+
+    @Mock
+    private OrderComposer orderComposer;
 
     @InjectMocks
     private OrderService orderService;
 
     @Test
-    void handleOrderCharged_shouldHandleGracefully_whenOrderDoesNotExist() {
-        // Given
-        long nonExistentOrderId = 999L;
-        long customerId = 1L;
-        OrderChargedEvent event = new OrderChargedEvent(1L, 1L, customerId, nonExistentOrderId);
-        when(persistenceOutboundPort.findById(nonExistentOrderId)).thenReturn(Optional.empty());
+    void handleOrderCharged_shouldPassTheEventToTheSaga() {
+        OrderChargedEvent event = new OrderChargedEvent(1L, 1L, 1L, 1L);
 
-        // When
         orderService.handleOrderCharged(event);
 
-        // Then
-        verify(persistenceOutboundPort).findById(nonExistentOrderId);
-        verify(persistenceOutboundPort, never()).save(any(Order.class));
+        verify(sagaEvents).publish(event);
+        verifyNoInteractions(persistenceOutboundPort);
     }
 
     @Test
-    void handleOrderCharged_shouldUpdateOrderStatus_whenOrderExists() {
-        // Given
-        long orderId = 1L;
-        long customerId = 1L;
-        Order order = new Order(customerId, 100.0);
-        order.setStatus(OrderStatus.CREATED);
-        OrderChargedEvent event = new OrderChargedEvent(1L, 1L, customerId, orderId);
-        when(persistenceOutboundPort.findById(orderId)).thenReturn(Optional.of(order));
+    void handleOrderNotCharged_shouldPassTheEventToTheSaga() {
+        OrderNotChargedEvent event = new OrderNotChargedEvent(1L, 1L, 1L, 1L, "Insufficient funds");
 
-        // When
-        orderService.handleOrderCharged(event);
-
-        // Then
-        verify(persistenceOutboundPort).findById(orderId);
-        verify(persistenceOutboundPort).save(order);
-        assert order.getStatus() == OrderStatus.PAYED;
-    }
-
-    @Test
-    void handleOrderNotCharged_shouldHandleGracefully_whenOrderDoesNotExist() {
-        // Given
-        long nonExistentOrderId = 999L;
-        long customerId = 1L;
-        OrderNotChargedEvent event = new OrderNotChargedEvent(1L, 1L, customerId, nonExistentOrderId, "Insufficient funds");
-        when(persistenceOutboundPort.findById(nonExistentOrderId)).thenReturn(Optional.empty());
-
-        // When
         orderService.handleOrderNotCharged(event);
 
-        // Then
+        verify(sagaEvents).publish(event);
+    }
+
+    @Test
+    void handleOrderProcessed_shouldPassTheEventToTheSaga() {
+        OrderProcessedEvent event = new OrderProcessedEvent(1L, 1L, 1L, 1L);
+
+        orderService.handleOrderProcessed(event);
+
+        verify(sagaEvents).publish(event);
+    }
+
+    @Test
+    void approveOrder_shouldHandleGracefully_whenOrderDoesNotExist() {
+        long nonExistentOrderId = 999L;
+        when(persistenceOutboundPort.findById(nonExistentOrderId)).thenReturn(Optional.empty());
+
+        orderService.approveOrder(nonExistentOrderId);
+
         verify(persistenceOutboundPort).findById(nonExistentOrderId);
         verify(persistenceOutboundPort, never()).save(any(Order.class));
     }
 
     @Test
-    void handleOrderProcessed_shouldHandleGracefully_whenOrderDoesNotExist() {
-        // Given
+    void approveOrder_shouldUpdateOrderStatus_whenOrderExists() {
+        long orderId = 1L;
+        Order order = new Order(1L, 100.0);
+        order.setStatus(OrderStatus.CREATED);
+        when(persistenceOutboundPort.findById(orderId)).thenReturn(Optional.of(order));
+
+        orderService.approveOrder(orderId);
+
+        verify(persistenceOutboundPort).save(order);
+        assertEquals(OrderStatus.PAYED, order.getStatus());
+    }
+
+    @Test
+    void rejectOrder_shouldSetPaymentFailed_whenOrderExists() {
+        long orderId = 1L;
+        Order order = new Order(1L, 100.0);
+        when(persistenceOutboundPort.findById(orderId)).thenReturn(Optional.of(order));
+
+        orderService.rejectOrder(orderId, "Insufficient funds");
+
+        verify(persistenceOutboundPort).save(order);
+        assertEquals(OrderStatus.PAYMENT_FAILED, order.getStatus());
+    }
+
+    @Test
+    void rejectOrder_shouldHandleGracefully_whenOrderDoesNotExist() {
         long nonExistentOrderId = 999L;
-        long customerId = 1L;
-        OrderProcessedEvent event = new OrderProcessedEvent(1L, 1L, customerId, nonExistentOrderId);
         when(persistenceOutboundPort.findById(nonExistentOrderId)).thenReturn(Optional.empty());
 
-        // When
-        orderService.handleOrderProcessed(event);
+        orderService.rejectOrder(nonExistentOrderId, "Insufficient funds");
 
-        // Then
-        verify(persistenceOutboundPort).findById(nonExistentOrderId);
+        verify(persistenceOutboundPort, never()).save(any(Order.class));
+    }
+
+    @Test
+    void markProcessed_shouldHandleGracefully_whenOrderDoesNotExist() {
+        long nonExistentOrderId = 999L;
+        when(persistenceOutboundPort.findById(nonExistentOrderId)).thenReturn(Optional.empty());
+
+        orderService.markProcessed(nonExistentOrderId);
+
         verify(persistenceOutboundPort, never()).save(any(Order.class));
     }
 
     @Test
     void handleOrderDelivered_shouldHandleGracefully_whenOrderDoesNotExist() {
-        // Given
         long nonExistentOrderId = 999L;
-        long customerId = 1L;
-        OrderDeliveredEvent event = new OrderDeliveredEvent(1L, 1L, customerId, nonExistentOrderId);
+        OrderDeliveredEvent event = new OrderDeliveredEvent(1L, 1L, 1L, nonExistentOrderId);
         when(persistenceOutboundPort.findById(nonExistentOrderId)).thenReturn(Optional.empty());
 
-        // When
         orderService.handleOrderDelivered(event);
 
-        // Then
         verify(persistenceOutboundPort).findById(nonExistentOrderId);
         verify(persistenceOutboundPort, never()).save(any(Order.class));
     }

@@ -12,3 +12,6 @@ Content-Type: application/json
     }
   ]
 }
+
+### readOrder: the order, its customer (customer-service) and its payments (billing-service)
+GET localhost:8081/order/1

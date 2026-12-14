@@ -1,13 +1,114 @@
 server:
   port: 8081
 
+# the services composed by readOrder (GET /order/{orderId}); timeout-ms is the HTTP connect / read timeout: it frees
+# the bulkhead's thread soon after the time limiter (below) gave up on an attempt
+services:
+  customer:
+    url: http://localhost:8083
+  billing:
+    url: http://localhost:8082
+  timeout-ms: 1000
+
+# the readOrder calls, guarded by Resilience4j's annotations on the outbound adapters; one instance per service
+# (customerService, billingService), both on the 'default' configs. Small values, so a demo trips them.
+# The worst case of one call: 2 attempts x 800 ms + 200 ms wait = ~1.8 s.
+resilience4j:
+  retry:
+    configs:
+      default:
+        max-attempts: 2
+        wait-duration: 200ms
+        # only what another attempt can fix: an I/O error, a 5xx, a timeout; never a 4xx
+        retry-exceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+          - java.util.concurrent.TimeoutException
+        # the other guards said no: retrying would only hammer them
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+          - io.github.resilience4j.bulkhead.BulkheadFullException
+          - io.github.resilience4j.ratelimiter.RequestNotPermitted
+    instances:
+      customerService:
+        base-config: default
+      billingService:
+        base-config: default
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 6
+        minimum-number-of-calls: 4
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 2
+        # a 4xx is the caller's problem, not a sign that the service is down
+        ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
+        # shown in /actuator/health; not in the liveness / readiness groups: a down dependency is no reason to
+        # restart this service or to take it out of the load balancer
+        register-health-indicator: true
+    instances:
+      customerService:
+        base-config: default
+      billingService:
+        base-config: default
+  ratelimiter:
+    configs:
+      default:
+        limit-for-period: 20
+        limit-refresh-period: 1s
+        timeout-duration: 0
+    instances:
+      customerService:
+        base-config: default
+      billingService:
+        base-config: default
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 800ms
+        cancel-running-future: true
+    instances:
+      customerService:
+        base-config: default
+      billingService:
+        base-config: default
+  thread-pool-bulkhead:
+    configs:
+      default:
+        core-thread-pool-size: 2
+        max-thread-pool-size: 4
+        queue-capacity: 4
+    instances:
+      customerService:
+        base-config: default
+      billingService:
+        base-config: default
+
+# the Kubernetes probes: livenessProbe -> /actuator/health/liveness, readinessProbe -> /actuator/health/readiness
+# (enabled here so they also answer outside Kubernetes); /actuator/circuitbreakers shows the breakers' state
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,circuitbreakers
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    circuitbreakers:
+      enabled: true
+
 spring:
   application:
     name: 'order-service'
 
   cloud:
     function:
-      definition: createOrder;customerUpdated;customerCreated;orderCharged;orderNotCharged;orderProcessed;orderDelivered;orderCreatedProducer;chargeOrderProducer
+      definition: createOrder;customerUpdated;customerCreated;orderCharged;orderNotCharged;orderProcessed;orderDelivered;orderCreatedProducer;chargeOrderProducer;processOrderProducer
     stream:
       bindings:
         createOrder-in-0:
@@ -30,6 +131,9 @@ spring:
           destination: order_created
         chargeOrderProducer-out-0:
           destination: charge_order
+        # sent by the createOrder saga, once the order is charged
+        processOrderProducer-out-0:
+          destination: process_order
       kafka:
         binder:
           auto-create-topics: true

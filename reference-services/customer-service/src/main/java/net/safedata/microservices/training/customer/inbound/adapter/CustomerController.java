@@ -24,4 +24,10 @@ public class CustomerController implements InboundAdapter {
 
         return ResponseEntity.ok("The customer was successfully created");
     }
+
+    // used by order-service's readOrder composition
+    @GetMapping("/{customerId}")
+    public ResponseEntity<CustomerDTO> getCustomer(@PathVariable final long customerId) {
+        return ResponseEntity.of(customerService.getCustomer(customerId));
+    }
 }
